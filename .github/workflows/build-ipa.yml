@@ -17,6 +17,7 @@ jobs:
           mkdir -p vendor
           rm -rf vendor/ClearSword
           git clone --depth 1 https://github.com/TheRealClarity/ClearSword.git vendor/ClearSword
+          python3 ish-patch/patch_clearsword.py
 
       - name: Fetch PocketPy (Embedded Python Runtime)
         run: |
