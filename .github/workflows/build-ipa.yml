@@ -12,12 +12,13 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Fetch DarkSword kexploit module
+      - name: Fetch ClearSword (DarkSword C Port)
         run: |
           mkdir -p vendor
-          git clone --depth 1 https://github.com/Martinvlba/darksword_kexploit2.git vendor/darksword_kexploit2 || true
+          rm -rf vendor/ClearSword
+          git clone --depth 1 https://github.com/TheRealClarity/ClearSword.git vendor/ClearSword
 
-      - name: Direct Compile (clang + swiftc) & Package IPA
+      - name: Direct Compile (clang + swiftc) & Package Unsigned IPA
         run: |
           set -euo pipefail
           APP_NAME="iSHDarkSword"
@@ -27,7 +28,23 @@ jobs:
 
           SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 
-          # 1. Compile Objective-C bridge & host files
+          # 1. Compile ClearSword C kernel exploit modules
+          CS_OBJS=""
+          for src in vendor/ClearSword/clearsword/*.c; do
+            base=$(basename "$src" .c)
+            obj="$OBJ_DIR/cs_${base}.o"
+            xcrun -sdk iphoneos clang \
+              -arch arm64 \
+              -miphoneos-version-min=16.0 \
+              -isysroot "$SDK" \
+              -O2 \
+              -Wno-everything \
+              -Ivendor/ClearSword/clearsword \
+              -c "$src" -o "$obj"
+            CS_OBJS="$CS_OBJS $obj"
+          done
+
+          # 2. Compile Objective-C bridge & host files
           xcrun -sdk iphoneos clang \
             -arch arm64 \
             -miphoneos-version-min=16.0 \
@@ -36,6 +53,7 @@ jobs:
             -O2 \
             -Iios \
             -Iish-patch \
+            -Ivendor/ClearSword/clearsword \
             -c ios/DarkSwordBridge.m -o "$OBJ_DIR/DarkSwordBridge.o"
 
           xcrun -sdk iphoneos clang \
@@ -48,7 +66,7 @@ jobs:
             -Iish-patch \
             -c ios/ish_darksword_host.m -o "$OBJ_DIR/ish_darksword_host.o"
 
-          # 2. Compile SwiftUI app directly and link with ObjC objects (no xcodebuild/xcodegen overhead)
+          # 3. Compile SwiftUI app directly and link with ClearSword + ObjC objects
           xcrun -sdk iphoneos swiftc \
             -target arm64-apple-ios16.0 \
             -sdk "$SDK" \
@@ -58,22 +76,51 @@ jobs:
             -import-objc-header ios/App/iSHDarkSword-Bridging-Header.h \
             -I ios \
             -I ish-patch \
+            -I vendor/ClearSword/clearsword \
             ios/App/TerminalEngine.swift \
             ios/App/iSHDarkSwordApp.swift \
+            $CS_OBJS \
             "$OBJ_DIR/DarkSwordBridge.o" \
             "$OBJ_DIR/ish_darksword_host.o" \
             -framework Foundation \
             -framework UIKit \
             -framework SwiftUI \
             -framework Combine \
+            -framework IOKit \
+            -framework IOSurface \
+            -framework CoreFoundation \
             -o "$APP_DIR/$APP_NAME"
 
-          # 3. Strip symbols & copy Info.plist
+          chmod +x "$APP_DIR/$APP_NAME"
           strip -S -x "$APP_DIR/$APP_NAME" || true
-          cp ios/App/Info.plist "$APP_DIR/Info.plist"
 
-          # 4. Ad-hoc sign with entitlements & zip IPA
-          codesign --force --sign - --entitlements ios/App/iSHDarkSword.entitlements --timestamp=none "$APP_DIR"
+          # 4. Write Info.plist, PkgInfo, and AppIcon.png (clean unsigned bundle for LCSign)
+          cp ios/App/Info.plist "$APP_DIR/Info.plist"
+          printf 'APPL????' > "$APP_DIR/PkgInfo"
+
+          python3 - << 'PY'
+          import struct, zlib
+          w, h = 180, 180
+          raw = bytearray()
+          for y in range(h):
+              raw.append(0)
+              for x in range(w):
+                  d2 = (x - 90)**2 + (y - 90)**2
+                  ring = 44**2 <= d2 <= 52**2
+                  core = d2 <= 18**2
+                  if ring or core:
+                      raw.extend((0, 255, 160))
+                  else:
+                      raw.extend((10, 14, 22))
+          def chunk(tag, data):
+              return struct.pack('!I', len(data)) + tag + data + struct.pack('!I', zlib.crc32(tag + data) & 0xffffffff)
+          ihdr = struct.pack('!IIBBBBB', w, h, 8, 2, 0, 0, 0)
+          png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(bytes(raw), 9)) + chunk(b'IEND', b'')
+          open('build/Payload/iSHDarkSword.app/AppIcon.png', 'wb').write(png)
+          PY
+
+          # Do NOT ad-hoc codesign so LCSign / enterprise signers can sign cleanly without _CodeSignature conflicts
+          rm -rf "$APP_DIR/_CodeSignature"
           (cd build && zip -qr "${APP_NAME}-unsigned.ipa" Payload)
           ls -lh "build/${APP_NAME}-unsigned.ipa"
 
