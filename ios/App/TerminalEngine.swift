@@ -1,15 +1,17 @@
 import Foundation
 import Combine
+import JavaScriptCore
 
 @MainActor
 final class TerminalEngine: ObservableObject {
     @Published var outputLines: [String] = [
-        "iSH-DarkSword Shell (iOS Userland)",
-        "Type 'help' for built-in & DarkSword commands."
+        "iSH-DarkSword Shell (iOS Userland + ClearSword)",
+        "Type 'help' for commands (try: draw canxelo | pip canxelo | js 1+2)"
     ]
     @Published var dsStateText: String = "Idle"
 
     private let manager = DarkSwordManager.shared()
+    private let jsContext = JSContext()
 
     func refreshStatus() {
         switch manager.state {
@@ -27,17 +29,24 @@ final class TerminalEngine: ObservableObject {
         guard !cmd.isEmpty else { return }
         outputLines.append("localhost:~# \(cmd)")
 
-        let parts = cmd.split(separator: " ").map(String.init)
-        switch parts[0] {
+        let parts = cmd.split(separator: " ", maxSplits: 1).map(String.init)
+        let bin = parts[0]
+        let rest = parts.count > 1 ? parts[1] : ""
+
+        switch bin {
         case "help":
             outputLines.append("""
             Built-in commands:
-              ds status               Show DarkSword status JSON
-              ds activate             Run DarkSword kexploit chain
+              draw <text>             Draw glowing text overlay in app (e.g. draw canxelo)
+              pip <text>              Float text over iPhone Home Screen via PiP (e.g. pip canxelo)
+              hide                    Hide overlay / stop PiP
+              js <code>               Run JavaScript via JavaScriptCore (e.g. js 2+2)
+              ds status               Show ClearSword/DarkSword status JSON
+              ds activate             Run ClearSword (CVE-2025-43520)
               ds unsandbox            Clear sandbox label on current proc
               ds kread <hex_addr>     Read 64-bit kernel address
               ds kwrite <hex> <val>   Write 64-bit kernel value
-              uname -a                Show iOS host info
+              uname                   Show iOS host info
               clear                   Clear terminal buffer
             """)
         case "clear":
@@ -45,10 +54,30 @@ final class TerminalEngine: ObservableObject {
         case "uname":
             let v = ProcessInfo.processInfo.operatingSystemVersion
             outputLines.append("Darwin iOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion) arm64")
+        case "draw":
+            let text = rest.isEmpty ? "CANXELO" : rest
+            FloatingCanvas.shared.showInAppOverlay(text: text)
+            outputLines.append("[+] Drew '\(text)' on screen.")
+        case "pip":
+            let text = rest.isEmpty ? "CANXELO" : rest
+            let msg = FloatingCanvas.shared.startHomeScreenPiP(text: text)
+            outputLines.append("[+] \(msg)")
+        case "hide":
+            FloatingCanvas.shared.stopAll()
+            outputLines.append("[+] Overlay & PiP stopped.")
+        case "js":
+            guard !rest.isEmpty else {
+                outputLines.append("usage: js <expression>")
+                return
+            }
+            if let val = jsContext?.evaluateScript(rest) {
+                outputLines.append("\(val)")
+            }
         case "ds":
-            handleDarkSword(Array(parts.dropFirst()))
+            let args = rest.split(separator: " ").map(String.init)
+            handleDarkSword(args)
         default:
-            outputLines.append("sh: \(parts[0]): link libish.a for full x86 Alpine ELF execution")
+            outputLines.append("sh: \(bin): not found (no python/apk yet; use 'js', 'draw', 'pip', or 'ds')")
         }
     }
 

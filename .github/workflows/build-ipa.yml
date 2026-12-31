@@ -77,6 +77,7 @@ jobs:
             -I ios \
             -I ish-patch \
             -I vendor/ClearSword/clearsword \
+            ios/App/FloatingCanvas.swift \
             ios/App/TerminalEngine.swift \
             ios/App/iSHDarkSwordApp.swift \
             $CS_OBJS \
@@ -86,6 +87,12 @@ jobs:
             -framework UIKit \
             -framework SwiftUI \
             -framework Combine \
+            -framework JavaScriptCore \
+            -framework AVKit \
+            -framework AVFoundation \
+            -framework CoreMedia \
+            -framework CoreVideo \
+            -framework CoreGraphics \
             -framework IOKit \
             -framework IOSurface \
             -framework CoreFoundation \
