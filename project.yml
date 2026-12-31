@@ -1,0 +1,42 @@
+name: iSHDarkSword
+options:
+  bundleIdPrefix: com.local.ishdarksword
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    CLANG_ENABLE_OBJC_ARC: YES
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+
+targets:
+  iSHDarkSword:
+    type: application
+    platform: iOS
+    sources:
+      - path: ios/App
+      - path: ios/DarkSwordBridge.h
+      - path: ios/DarkSwordBridge.m
+      - path: ios/ish_darksword_host.m
+      - path: ish-patch/ish_darksword_dev.h
+      - path: vendor/darksword_kexploit2
+        optional: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.ishdarksword.app
+        INFOPLIST_FILE: ios/App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ios/App/iSHDarkSword.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: ios/App/iSHDarkSword-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(SRCROOT)/ios"
+          - "$(SRCROOT)/ish-patch"
+          - "$(SRCROOT)/vendor/darksword_kexploit2"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-framework"
+          - "Foundation"
+          - "-framework"
+          - "UIKit"
+    dependencies:
+      - sdk: libc++.tbd

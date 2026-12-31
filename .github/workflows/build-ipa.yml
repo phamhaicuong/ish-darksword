@@ -1,0 +1,84 @@
+name: Build iSH-DarkSword IPA (Fast 1-Target)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build-ipa:
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Fetch DarkSword kexploit module
+        run: |
+          mkdir -p vendor
+          git clone --depth 1 https://github.com/Martinvlba/darksword_kexploit2.git vendor/darksword_kexploit2 || true
+
+      - name: Direct Compile (clang + swiftc) & Package IPA
+        run: |
+          set -euo pipefail
+          APP_NAME="iSHDarkSword"
+          APP_DIR="build/Payload/${APP_NAME}.app"
+          OBJ_DIR="build/obj"
+          mkdir -p "$APP_DIR" "$OBJ_DIR"
+
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+
+          # 1. Compile Objective-C bridge & host files
+          xcrun -sdk iphoneos clang \
+            -arch arm64 \
+            -miphoneos-version-min=16.0 \
+            -isysroot "$SDK" \
+            -fobjc-arc \
+            -O2 \
+            -Iios \
+            -Iish-patch \
+            -c ios/DarkSwordBridge.m -o "$OBJ_DIR/DarkSwordBridge.o"
+
+          xcrun -sdk iphoneos clang \
+            -arch arm64 \
+            -miphoneos-version-min=16.0 \
+            -isysroot "$SDK" \
+            -fobjc-arc \
+            -O2 \
+            -Iios \
+            -Iish-patch \
+            -c ios/ish_darksword_host.m -o "$OBJ_DIR/ish_darksword_host.o"
+
+          # 2. Compile SwiftUI app directly and link with ObjC objects (no xcodebuild/xcodegen overhead)
+          xcrun -sdk iphoneos swiftc \
+            -target arm64-apple-ios16.0 \
+            -sdk "$SDK" \
+            -O \
+            -module-name "$APP_NAME" \
+            -parse-as-library \
+            -import-objc-header ios/App/iSHDarkSword-Bridging-Header.h \
+            -I ios \
+            -I ish-patch \
+            ios/App/TerminalEngine.swift \
+            ios/App/iSHDarkSwordApp.swift \
+            "$OBJ_DIR/DarkSwordBridge.o" \
+            "$OBJ_DIR/ish_darksword_host.o" \
+            -framework Foundation \
+            -framework UIKit \
+            -framework SwiftUI \
+            -framework Combine \
+            -o "$APP_DIR/$APP_NAME"
+
+          # 3. Strip symbols & copy Info.plist
+          strip -S -x "$APP_DIR/$APP_NAME" || true
+          cp ios/App/Info.plist "$APP_DIR/Info.plist"
+
+          # 4. Ad-hoc sign with entitlements & zip IPA
+          codesign --force --sign - --entitlements ios/App/iSHDarkSword.entitlements --timestamp=none "$APP_DIR"
+          (cd build && zip -qr "${APP_NAME}-unsigned.ipa" Payload)
+          ls -lh "build/${APP_NAME}-unsigned.ipa"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: iSHDarkSword-IPA
+          path: build/iSHDarkSword-unsigned.ipa
