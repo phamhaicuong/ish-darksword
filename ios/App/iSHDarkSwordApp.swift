@@ -51,6 +51,7 @@ print(hud.info())
                 .buttonStyle(.borderedProminent)
                 .tint(.green)
                 .controlSize(.small)
+                .disabled(engine.dsStateText == "Running...")
             }
             .padding(10)
             .background(Color.black.opacity(0.92))

@@ -127,6 +127,15 @@ final class TerminalEngine: ObservableObject {
         case "status":
             outputLines.append(manager.statusJSON().trimmingCharacters(in: .newlines))
         case "activate":
+            if manager.state == .running {
+                outputLines.append("[*] ClearSword is already running...")
+                return
+            }
+            if manager.state == .active {
+                outputLines.append("[+] DarkSword already active: \(manager.lastLog)")
+                refreshStatus()
+                return
+            }
             dsStateText = "Running..."
             outputLines.append("[*] Running ClearSword on background thread...")
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in

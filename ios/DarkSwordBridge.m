@@ -10,10 +10,10 @@
 #include "poc.h"
 
 @interface DarkSwordManager ()
-@property (nonatomic, readwrite) DSState state;
-@property (nonatomic, readwrite) uint64_t kernelBase;
-@property (nonatomic, readwrite) uint64_t selfProc;
-@property (nonatomic, readwrite, copy) NSString *lastLog;
+@property (atomic, readwrite) DSState state;
+@property (atomic, readwrite) uint64_t kernelBase;
+@property (atomic, readwrite) uint64_t selfProc;
+@property (atomic, readwrite, copy) NSString *lastLog;
 @end
 
 @implementation DarkSwordManager
@@ -54,48 +54,58 @@
 }
 
 - (BOOL)activateWithError:(NSError **)error {
-    if (self.state == DSStateActive) {
+    @synchronized(self) {
+        if (self.state == DSStateActive) {
+            return YES;
+        }
+        if (self.state == DSStateRunning) {
+            if (error) {
+                *error = [NSError errorWithDomain:@"com.ish.darksword"
+                                             code:1002
+                                         userInfo:@{NSLocalizedDescriptionKey: @"ClearSword activation already in progress"}];
+            }
+            return NO;
+        }
+
+        DSKernelOffsets offsets = [self offsetsForCurrentOS];
+        if (offsets.proc_ucred == 0) {
+            self.state = DSStateUnsupported;
+            self.lastLog = @"Unsupported iOS version for ClearSword";
+            if (error) {
+                *error = [NSError errorWithDomain:@"com.ish.darksword"
+                                             code:1001
+                                         userInfo:@{NSLocalizedDescriptionKey: self.lastLog}];
+            }
+            return NO;
+        }
+
+        self.state = DSStateRunning;
+        NSString *logPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"clearsword.log"];
+        freopen(logPath.UTF8String, "w", stderr);
+        setvbuf(stderr, NULL, _IONBF, 0);
+
+        int rc = clearsword_run();
+        fflush(stderr);
+        NSString *csLog = [NSString stringWithContentsOfFile:logPath encoding:NSUTF8StringEncoding error:nil];
+        NSString *tail = csLog.length > 600 ? [csLog substringFromIndex:csLog.length - 600] : (csLog ?: @"");
+
+        if (rc != 0 || g_ctx.kernel_base == 0) {
+            self.state = DSStateFailed;
+            self.lastLog = [NSString stringWithFormat:@"clearsword_run failed (rc=%d)\n%@", rc, tail];
+            if (error) {
+                *error = [NSError errorWithDomain:@"com.ish.darksword"
+                                             code:rc
+                                         userInfo:@{NSLocalizedDescriptionKey: self.lastLog}];
+            }
+            return NO;
+        }
+
+        self.kernelBase = g_ctx.kernel_base;
+        self.selfProc = find_self_proc();
+        self.state = DSStateActive;
+        self.lastLog = [NSString stringWithFormat:@"Active (kbase=0x%llx, proc=0x%llx)\n%@", self.kernelBase, self.selfProc, tail];
         return YES;
     }
-
-    DSKernelOffsets offsets = [self offsetsForCurrentOS];
-    if (offsets.proc_ucred == 0) {
-        self.state = DSStateUnsupported;
-        self.lastLog = @"Unsupported iOS version for ClearSword";
-        if (error) {
-            *error = [NSError errorWithDomain:@"com.ish.darksword"
-                                         code:1001
-                                     userInfo:@{NSLocalizedDescriptionKey: self.lastLog}];
-        }
-        return NO;
-    }
-
-    self.state = DSStateRunning;
-    NSString *logPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"clearsword.log"];
-    freopen(logPath.UTF8String, "w", stderr);
-    setvbuf(stderr, NULL, _IONBF, 0);
-
-    int rc = clearsword_run();
-    fflush(stderr);
-    NSString *csLog = [NSString stringWithContentsOfFile:logPath encoding:NSUTF8StringEncoding error:nil];
-    NSString *tail = csLog.length > 600 ? [csLog substringFromIndex:csLog.length - 600] : (csLog ?: @"");
-
-    if (rc != 0 || g_ctx.kernel_base == 0) {
-        self.state = DSStateFailed;
-        self.lastLog = [NSString stringWithFormat:@"clearsword_run failed (rc=%d)\n%@", rc, tail];
-        if (error) {
-            *error = [NSError errorWithDomain:@"com.ish.darksword"
-                                         code:rc
-                                     userInfo:@{NSLocalizedDescriptionKey: self.lastLog}];
-        }
-        return NO;
-    }
-
-    self.kernelBase = g_ctx.kernel_base;
-    self.selfProc = find_self_proc();
-    self.state = DSStateActive;
-    self.lastLog = [NSString stringWithFormat:@"Active (kbase=0x%llx, proc=0x%llx)\n%@", self.kernelBase, self.selfProc, tail];
-    return YES;
 }
 
 static inline BOOL DSIsValidKaddr(uint64_t addr) {
@@ -207,9 +217,13 @@ static inline BOOL DSIsValidKaddr(uint64_t addr) {
 }
 
 - (NSString *)statusJSON {
+    NSString *escaped = [[[[self.lastLog ?: @"" stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"]
+                           stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""]
+                          stringByReplacingOccurrencesOfString:@"\n" withString:@"\\n"]
+                         stringByReplacingOccurrencesOfString:@"\r" withString:@""];
     return [NSString stringWithFormat:
             @"{\"state\":%ld,\"kbase\":\"0x%llx\",\"proc\":\"0x%llx\",\"log\":\"%@\"}\n",
-            (long)self.state, self.kernelBase, self.selfProc, self.lastLog];
+            (long)self.state, self.kernelBase, self.selfProc, escaped];
 }
 
 @end
