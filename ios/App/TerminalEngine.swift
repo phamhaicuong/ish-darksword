@@ -127,12 +127,26 @@ final class TerminalEngine: ObservableObject {
         case "status":
             outputLines.append(manager.statusJSON().trimmingCharacters(in: .newlines))
         case "activate":
-            do {
-                try manager.activate()
-                outputLines.append("[+] DarkSword active: \(manager.lastLog)")
-            } catch {
-                outputLines.append("[-] Activate failed: \(error.localizedDescription)")
+            dsStateText = "Running..."
+            outputLines.append("[*] Running ClearSword on background thread...")
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self else { return }
+                var errMsg: String?
+                do {
+                    try self.manager.activate()
+                } catch {
+                    errMsg = error.localizedDescription
+                }
+                DispatchQueue.main.async {
+                    if let errMsg {
+                        self.outputLines.append("[-] Activate failed: \(errMsg)")
+                    } else {
+                        self.outputLines.append("[+] DarkSword active: \(self.manager.lastLog)")
+                    }
+                    self.refreshStatus()
+                }
             }
+            return
         case "unsandbox":
             if manager.unsandboxCurrentProcess() {
                 outputLines.append("[+] Unsandbox applied.")

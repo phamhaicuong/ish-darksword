@@ -71,10 +71,18 @@
     }
 
     self.state = DSStateRunning;
+    NSString *logPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"clearsword.log"];
+    freopen(logPath.UTF8String, "w", stderr);
+    setvbuf(stderr, NULL, _IONBF, 0);
+
     int rc = clearsword_run();
+    fflush(stderr);
+    NSString *csLog = [NSString stringWithContentsOfFile:logPath encoding:NSUTF8StringEncoding error:nil];
+    NSString *tail = csLog.length > 600 ? [csLog substringFromIndex:csLog.length - 600] : (csLog ?: @"");
+
     if (rc != 0 || g_ctx.kernel_base == 0) {
         self.state = DSStateFailed;
-        self.lastLog = [NSString stringWithFormat:@"clearsword_run failed (rc=%d)", rc];
+        self.lastLog = [NSString stringWithFormat:@"clearsword_run failed (rc=%d)\n%@", rc, tail];
         if (error) {
             *error = [NSError errorWithDomain:@"com.ish.darksword"
                                          code:rc
@@ -86,7 +94,7 @@
     self.kernelBase = g_ctx.kernel_base;
     self.selfProc = find_self_proc();
     self.state = DSStateActive;
-    self.lastLog = [NSString stringWithFormat:@"Active (kbase=0x%llx, proc=0x%llx)", self.kernelBase, self.selfProc];
+    self.lastLog = [NSString stringWithFormat:@"Active (kbase=0x%llx, proc=0x%llx)\n%@", self.kernelBase, self.selfProc, tail];
     return YES;
 }
 
