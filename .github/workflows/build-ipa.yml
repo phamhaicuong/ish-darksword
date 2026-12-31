@@ -18,6 +18,12 @@ jobs:
           rm -rf vendor/ClearSword
           git clone --depth 1 https://github.com/TheRealClarity/ClearSword.git vendor/ClearSword
 
+      - name: Fetch PocketPy (Embedded Python Runtime)
+        run: |
+          mkdir -p vendor/pocketpy
+          curl -fsSL https://github.com/pocketpy/pocketpy/releases/download/v2.2.1/pocketpy.h -o vendor/pocketpy/pocketpy.h
+          curl -fsSL https://github.com/pocketpy/pocketpy/releases/download/v2.2.1/pocketpy.c -o vendor/pocketpy/pocketpy.c
+
       - name: Direct Compile (clang + swiftc) & Package Unsigned IPA
         run: |
           set -euo pipefail
@@ -44,7 +50,17 @@ jobs:
             CS_OBJS="$CS_OBJS $obj"
           done
 
-          # 2. Compile Objective-C bridge & host files
+          # 2. Compile PocketPy C runtime + Objective-C bridges & host files
+          xcrun -sdk iphoneos clang \
+            -arch arm64 \
+            -miphoneos-version-min=16.0 \
+            -isysroot "$SDK" \
+            -O2 \
+            -Wno-everything \
+            -DPK_ENABLE_OS=0 \
+            -Ivendor/pocketpy \
+            -c vendor/pocketpy/pocketpy.c -o "$OBJ_DIR/pocketpy.o"
+
           xcrun -sdk iphoneos clang \
             -arch arm64 \
             -miphoneos-version-min=16.0 \
@@ -64,9 +80,30 @@ jobs:
             -O2 \
             -Iios \
             -Iish-patch \
+            -c ios/KernelOverlayBridge.m -o "$OBJ_DIR/KernelOverlayBridge.o"
+
+          xcrun -sdk iphoneos clang \
+            -arch arm64 \
+            -miphoneos-version-min=16.0 \
+            -isysroot "$SDK" \
+            -fobjc-arc \
+            -O2 \
+            -DPK_ENABLE_OS=0 \
+            -Iios \
+            -Ivendor/pocketpy \
+            -c ios/PythonBridge.m -o "$OBJ_DIR/PythonBridge.o"
+
+          xcrun -sdk iphoneos clang \
+            -arch arm64 \
+            -miphoneos-version-min=16.0 \
+            -isysroot "$SDK" \
+            -fobjc-arc \
+            -O2 \
+            -Iios \
+            -Iish-patch \
             -c ios/ish_darksword_host.m -o "$OBJ_DIR/ish_darksword_host.o"
 
-          # 3. Compile SwiftUI app directly and link with ClearSword + ObjC objects
+          # 3. Compile SwiftUI app directly and link with ClearSword + PocketPy + ObjC objects
           xcrun -sdk iphoneos swiftc \
             -target arm64-apple-ios16.0 \
             -sdk "$SDK" \
@@ -76,12 +113,16 @@ jobs:
             -import-objc-header ios/App/iSHDarkSword-Bridging-Header.h \
             -I ios \
             -I ish-patch \
+            -I vendor/pocketpy \
             -I vendor/ClearSword/clearsword \
             ios/App/FloatingCanvas.swift \
             ios/App/TerminalEngine.swift \
             ios/App/iSHDarkSwordApp.swift \
             $CS_OBJS \
+            "$OBJ_DIR/pocketpy.o" \
             "$OBJ_DIR/DarkSwordBridge.o" \
+            "$OBJ_DIR/KernelOverlayBridge.o" \
+            "$OBJ_DIR/PythonBridge.o" \
             "$OBJ_DIR/ish_darksword_host.o" \
             -framework Foundation \
             -framework UIKit \
@@ -93,6 +134,7 @@ jobs:
             -framework CoreMedia \
             -framework CoreVideo \
             -framework CoreGraphics \
+            -framework QuartzCore \
             -framework IOKit \
             -framework IOSurface \
             -framework CoreFoundation \

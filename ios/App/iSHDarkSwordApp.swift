@@ -12,6 +12,19 @@ struct iSHDarkSwordApp: App {
 struct ContentView: View {
     @StateObject private var engine = TerminalEngine()
     @State private var inputText: String = ""
+    @State private var showPythonEditor: Bool = false
+    @State private var pythonSource: String = """
+import hud
+
+hud.init(0, 0)
+hud.clear(0, 0, 0, 0)
+hud.rect(80, 220, 1010, 240, 0, 255, 160, 220, False, 6)
+hud.circle(585, 620, 90, 0, 255, 160, 180, False, 5)
+hud.line(80, 480, 1090, 480, 4, 255, 220, 80, 255)
+hud.text(140, 290, "CANXELO KERNEL HUD", 58, 0, 255, 160, 255)
+print(hud.present("kernel"))
+print(hud.info())
+"""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,6 +39,12 @@ struct ContentView: View {
                     .padding(.vertical, 4)
                     .background(Color.green.opacity(0.2))
                     .cornerRadius(6)
+                Button("Py HUD") {
+                    showPythonEditor = true
+                }
+                .buttonStyle(.bordered)
+                .tint(.cyan)
+                .controlSize(.small)
                 Button("Activate") {
                     engine.execute("ds activate")
                 }
@@ -84,5 +103,35 @@ struct ContentView: View {
             .background(Color(white: 0.12))
         }
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showPythonEditor) {
+            NavigationView {
+                VStack(spacing: 12) {
+                    TextEditor(text: $pythonSource)
+                        .font(.system(size: 13, design: .monospaced))
+                        .padding(8)
+                        .background(Color(white: 0.1))
+                        .cornerRadius(8)
+                    HStack {
+                        Button("Hide HUD") {
+                            engine.execute("hide")
+                            showPythonEditor = false
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.red)
+                        Spacer()
+                        Button("Run Python") {
+                            engine.runPythonScript(pythonSource)
+                            showPythonEditor = false
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.green)
+                    }
+                }
+                .padding()
+                .navigationTitle("PocketPy HUD Editor")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+            .preferredColorScheme(.dark)
+        }
     }
 }

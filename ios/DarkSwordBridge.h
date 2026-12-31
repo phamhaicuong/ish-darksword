@@ -40,6 +40,9 @@ typedef struct {
 /// Escape app sandbox by patching current proc's ucred/sandbox label.
 - (BOOL)unsandboxCurrentProcess;
 
+/// Walk kernel proc list via kread64 to locate a process by name (e.g. "SpringBoard", "backboardd").
+- (uint64_t)findKernelProcByName:(NSString *)name;
+
 /// Return human-readable status JSON for /dev/darksword.
 - (NSString *)statusJSON;
 

@@ -120,6 +120,48 @@
     return YES;
 }
 
+- (uint64_t)findKernelProcByName:(NSString *)name {
+    if (self.state != DSStateActive || self.selfProc == 0 || name.length == 0) {
+        return 0;
+    }
+
+    const char *target = name.UTF8String;
+    // Walk proc_t.p_list (le_next at +0x00, le_prev at +0x08) in both directions from selfProc.
+    // On iOS 16-26 arm64, p_comm is typically within +0x250..+0x2A0; scan pid+name safely.
+    uint64_t cursors[2] = { self.selfProc, self.selfProc };
+    for (int dir = 0; dir < 2; dir++) {
+        uint64_t cur = cursors[dir];
+        for (int step = 0; step < 1024 && cur != 0; step++) {
+            uint64_t comm0 = 0, comm1 = 0;
+            // Read p_comm at standard offset 0x268 (16 bytes)
+            [self kread64:(cur + 0x268) valueOut:&comm0];
+            [self kread64:(cur + 0x270) valueOut:&comm1];
+            char buf[17];
+            memcpy(buf, &comm0, 8);
+            memcpy(buf + 8, &comm1, 8);
+            buf[16] = '\0';
+            if (buf[0] != '\0' && strncmp(buf, target, 15) == 0) {
+                return cur;
+            }
+            uint64_t next = 0;
+            if (dir == 0) {
+                [self kread64:cur valueOut:&next]; // p_list.le_next
+            } else {
+                uint64_t prevPtr = 0;
+                [self kread64:(cur + 0x08) valueOut:&prevPtr]; // p_list.le_prev
+                if (prevPtr != 0 && (prevPtr & 0xFFFF000000000000ULL) != 0) {
+                    next = prevPtr;
+                }
+            }
+            if (next == 0 || next == cur || (next & 0xFFFF000000000000ULL) == 0) {
+                break;
+            }
+            cur = next;
+        }
+    }
+    return 0;
+}
+
 - (NSString *)statusJSON {
     return [NSString stringWithFormat:
             @"{\"state\":%ld,\"kbase\":\"0x%llx\",\"proc\":\"0x%llx\",\"log\":\"%@\"}\n",

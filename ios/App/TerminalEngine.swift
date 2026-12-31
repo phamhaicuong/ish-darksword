@@ -5,8 +5,8 @@ import JavaScriptCore
 @MainActor
 final class TerminalEngine: ObservableObject {
     @Published var outputLines: [String] = [
-        "iSH-DarkSword Shell (iOS Userland + ClearSword)",
-        "Type 'help' for commands (try: draw canxelo | pip canxelo | js 1+2)"
+        "iSH-DarkSword Shell (iOS Userland + ClearSword + PocketPy)",
+        "Type 'help' for commands (try: py import hud; hud.text(120,300,'CANXELO',72); print(hud.present('kernel')))"
     ]
     @Published var dsStateText: String = "Idle"
 
@@ -37,6 +37,8 @@ final class TerminalEngine: ObservableObject {
         case "help":
             outputLines.append("""
             Built-in commands:
+              py <code>               Run Python (PocketPy) with built-in 'hud' module (no pip needed)
+              python <file.py>        Run .py file in Documents or inline '-c "..."'
               draw <text>             Draw glowing text overlay in app (e.g. draw canxelo)
               pip <text>              Float text over iPhone Home Screen via PiP (e.g. pip canxelo)
               hide                    Hide overlay / stop PiP
@@ -44,6 +46,7 @@ final class TerminalEngine: ObservableObject {
               ds status               Show ClearSword/DarkSword status JSON
               ds activate             Run ClearSword (CVE-2025-43520)
               ds unsandbox            Clear sandbox label on current proc
+              ds procs                Locate SpringBoard/backboardd kernel proc & IOSurface ID
               ds kread <hex_addr>     Read 64-bit kernel address
               ds kwrite <hex> <val>   Write 64-bit kernel value
               uname                   Show iOS host info
@@ -64,7 +67,10 @@ final class TerminalEngine: ObservableObject {
             outputLines.append("[+] \(msg)")
         case "hide":
             FloatingCanvas.shared.stopAll()
+            KernelOverlayBridge.shared().hideAll()
             outputLines.append("[+] Overlay & PiP stopped.")
+        case "py", "python", "python3":
+            runPythonCommand(rest)
         case "js":
             guard !rest.isEmpty else {
                 outputLines.append("usage: js <expression>")
@@ -77,8 +83,39 @@ final class TerminalEngine: ObservableObject {
             let args = rest.split(separator: " ").map(String.init)
             handleDarkSword(args)
         default:
-            outputLines.append("sh: \(bin): not found (no python/apk yet; use 'js', 'draw', 'pip', or 'ds')")
+            outputLines.append("sh: \(bin): not found (try 'py', 'js', 'draw', 'pip', or 'ds')")
         }
+    }
+
+    func runPythonScript(_ code: String) {
+        let out = PythonBridge.runScript(code).trimmingCharacters(in: .newlines)
+        if !out.isEmpty {
+            outputLines.append(out)
+        } else {
+            outputLines.append("[py] done.")
+        }
+    }
+
+    private func runPythonCommand(_ rest: String) {
+        let trimmed = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            outputLines.append("usage: py <code> | py -c \"<code>\" | py <file.py>")
+            return
+        }
+        var code = trimmed
+        if code.hasPrefix("-c ") {
+            code = String(code.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+            if (code.hasPrefix("\"") && code.hasSuffix("\"")) || (code.hasPrefix("'") && code.hasSuffix("'")) {
+                code = String(code.dropFirst().dropLast())
+            }
+        } else if code.hasSuffix(".py"), !code.contains("\n"), !code.contains(";") {
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            let fileURL = docs?.appendingPathComponent(code) ?? URL(fileURLWithPath: code)
+            let out = PythonBridge.runFile(fileURL.path).trimmingCharacters(in: .newlines)
+            outputLines.append(out.isEmpty ? "[py] done." : out)
+            return
+        }
+        runPythonScript(code)
     }
 
     private func handleDarkSword(_ args: [String]) {
@@ -102,6 +139,8 @@ final class TerminalEngine: ObservableObject {
             } else {
                 outputLines.append("[-] Unsandbox failed (activate first).")
             }
+        case "procs":
+            outputLines.append("[*] \(KernelOverlayBridge.shared().infoString())")
         case "kread" where args.count >= 2:
             if let addr = UInt64(args[1].replacingOccurrences(of: "0x", with: ""), radix: 16) {
                 var val: UInt64 = 0
