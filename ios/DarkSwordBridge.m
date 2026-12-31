@@ -4,12 +4,23 @@
 #import <netinet/in.h>
 #import <unistd.h>
 
-// External symbols provided by the DarkSword kexploit module (e.g., darksword_kexploit2)
-// Marked weak so the standalone Xcode project / CI IPA build succeeds even before
-// mapping vendor-specific symbols; once linked, these resolve to the real functions.
-__attribute__((weak)) extern int ds_kexploit_init(uint64_t *kernel_base_out, uint64_t *self_proc_out);
-__attribute__((weak)) extern int ds_kread64(uint64_t kaddr, uint64_t *val_out);
-__attribute__((weak)) extern int ds_kwrite64(uint64_t kaddr, uint64_t val);
+// Weak default implementations so the standalone IPA links cleanly on Xcode 16+ ld;
+// when vendor/darksword_kexploit2 strong symbols are linked, they override these.
+__attribute__((weak)) int ds_kexploit_init(uint64_t *kernel_base_out, uint64_t *self_proc_out) {
+    (void)kernel_base_out;
+    (void)self_proc_out;
+    return -1002;
+}
+__attribute__((weak)) int ds_kread64(uint64_t kaddr, uint64_t *val_out) {
+    (void)kaddr;
+    (void)val_out;
+    return -1002;
+}
+__attribute__((weak)) int ds_kwrite64(uint64_t kaddr, uint64_t val) {
+    (void)kaddr;
+    (void)val;
+    return -1002;
+}
 
 @interface DarkSwordManager ()
 @property (nonatomic, readwrite) DSState state;
