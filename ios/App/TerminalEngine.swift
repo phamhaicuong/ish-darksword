@@ -9,7 +9,7 @@ final class TerminalEngine: ObservableObject {
     ]
     @Published var dsStateText: String = "Idle"
 
-    private let manager = DarkSwordManager.shared
+    private let manager = DarkSwordManager.shared()
 
     func refreshStatus() {
         switch manager.state {
