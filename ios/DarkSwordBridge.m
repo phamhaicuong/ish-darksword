@@ -120,22 +120,42 @@
     return YES;
 }
 
+- (uint64_t)calibrateProcCommOffset {
+    if (self.selfProc == 0) return 0x268;
+    const char *selfName = getprogname();
+    if (!selfName || selfName[0] == '\0') return 0x268;
+    size_t matchLen = strlen(selfName);
+    if (matchLen > 15) matchLen = 15;
+
+    for (uint64_t off = 0x180; off <= 0x3C0; off += 8) {
+        uint64_t w0 = 0, w1 = 0;
+        [self kread64:(self.selfProc + off) valueOut:&w0];
+        [self kread64:(self.selfProc + off + 8) valueOut:&w1];
+        char buf[17];
+        memcpy(buf, &w0, 8);
+        memcpy(buf + 8, &w1, 8);
+        buf[16] = '\0';
+        if (strncmp(buf, selfName, matchLen) == 0) {
+            return off;
+        }
+    }
+    return 0x268;
+}
+
 - (uint64_t)findKernelProcByName:(NSString *)name {
     if (self.state != DSStateActive || self.selfProc == 0 || name.length == 0) {
         return 0;
     }
 
+    uint64_t commOffset = [self calibrateProcCommOffset];
     const char *target = name.UTF8String;
-    // Walk proc_t.p_list (le_next at +0x00, le_prev at +0x08) in both directions from selfProc.
-    // On iOS 16-26 arm64, p_comm is typically within +0x250..+0x2A0; scan pid+name safely.
     uint64_t cursors[2] = { self.selfProc, self.selfProc };
     for (int dir = 0; dir < 2; dir++) {
         uint64_t cur = cursors[dir];
         for (int step = 0; step < 1024 && cur != 0; step++) {
             uint64_t comm0 = 0, comm1 = 0;
-            // Read p_comm at standard offset 0x268 (16 bytes)
-            [self kread64:(cur + 0x268) valueOut:&comm0];
-            [self kread64:(cur + 0x270) valueOut:&comm1];
+            [self kread64:(cur + commOffset) valueOut:&comm0];
+            [self kread64:(cur + commOffset + 8) valueOut:&comm1];
             char buf[17];
             memcpy(buf, &comm0, 8);
             memcpy(buf + 8, &comm1, 8);

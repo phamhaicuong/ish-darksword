@@ -125,12 +125,16 @@
 - (void)refreshLayers {
     if (!self.surface) return;
     dispatch_async(dispatch_get_main_queue(), ^{
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
         if (self.overlayWindow) {
             self.overlayWindow.rootViewController.view.layer.contents = (__bridge id)self.surface;
         }
         if (self.remoteRootLayer) {
             self.remoteRootLayer.contents = (__bridge id)self.surface;
         }
+        [CATransaction commit];
+        [CATransaction flush];
     });
 }
 
@@ -267,7 +271,10 @@
         return;
     }
     if (!self.remoteCAContext) {
-        NSDictionary *opts = @{@"CAContextSecure": @YES};
+        NSDictionary *opts = @{
+            @"CAContextSecure": @YES,
+            @"CAContextDisplayId": @1
+        };
         id (*msgSend)(Class, SEL, id) = (id (*)(Class, SEL, id))objc_msgSend;
         id ctx = msgSend(caCtxCls, remoteSel, opts);
         if (ctx) {
@@ -277,14 +284,28 @@
                 uint32_t (*getId)(id, SEL) = (uint32_t (*)(id, SEL))objc_msgSend;
                 self.caContextID = getId(ctx, ctxIdSel);
             }
+            SEL setLevelSel = NSSelectorFromString(@"setLevel:");
+            if ([ctx respondsToSelector:setLevelSel]) {
+                void (*setLevel)(id, SEL, float) = (void (*)(id, SEL, float))objc_msgSend;
+                setLevel(ctx, setLevelSel, 10000.0f);
+            }
+            CGRect bounds = [UIScreen mainScreen].bounds;
+            CGFloat scale = [UIScreen mainScreen].scale;
             CALayer *layer = [CALayer layer];
-            layer.frame = [UIScreen mainScreen].bounds;
+            layer.bounds = bounds;
+            layer.position = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
+            layer.contentsScale = (scale > 0) ? scale : 2.0;
+            layer.contentsGravity = kCAGravityResizeAspect;
             layer.contents = (__bridge id)self.surface;
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
             SEL setLayerSel = NSSelectorFromString(@"setLayer:");
             if ([ctx respondsToSelector:setLayerSel]) {
                 void (*setLayer)(id, SEL, CALayer *) = (void (*)(id, SEL, CALayer *))objc_msgSend;
                 setLayer(ctx, setLayerSel, layer);
             }
+            [CATransaction commit];
+            [CATransaction flush];
             self.remoteRootLayer = layer;
         }
     }
