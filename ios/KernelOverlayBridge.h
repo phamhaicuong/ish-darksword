@@ -6,6 +6,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface KernelOverlayBridge : NSObject
 
+@property (nonatomic, copy, nullable) NSString * (^homeScreenPresenter)(IOSurfaceRef _Nullable surface, NSString *mode);
+@property (nonatomic, copy, nullable) void (^homeScreenStopper)(void);
+
 + (instancetype)shared;
 
 - (BOOL)initSurfaceWithWidth:(int)width height:(int)height;

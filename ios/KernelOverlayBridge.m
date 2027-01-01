@@ -135,6 +135,7 @@
         }
         [CATransaction commit];
         [CATransaction flush];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"KernelOverlaySurfaceUpdated" object:self];
     });
 }
 
@@ -219,24 +220,37 @@
         return @"Overlay hidden.";
     }
 
-    dispatch_async(dispatch_get_main_queue(), ^{
+    void (^presentUI)(void) = ^{
         [self showInAppWindow];
         if ([m isEqualToString:@"kernel"]) {
             [self setupRemoteCAContextIfAvailable];
         }
-    });
+    };
+    if ([NSThread isMainThread]) {
+        presentUI();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), presentUI);
+    }
+
+    NSString *pipStatus = @"";
+    if (([m isEqualToString:@"kernel"] || [m isEqualToString:@"pip"]) && self.homeScreenPresenter) {
+        NSString *res = self.homeScreenPresenter(self.surface, m);
+        if (res.length > 0) {
+            pipStatus = [NSString stringWithFormat:@" | %@", res];
+        }
+    }
 
     if ([m isEqualToString:@"kernel"]) {
         DarkSwordManager *ds = [DarkSwordManager shared];
         uint64_t sbProc = [ds findKernelProcByName:@"SpringBoard"];
         uint64_t bbProc = [ds findKernelProcByName:@"backboardd"];
         return [NSString stringWithFormat:
-                @"Kernel IOSurface active (id=0x%x, %dx%d, ds_state=%ld, SpringBoard=0x%llx, backboardd=0x%llx, caContext=0x%x)",
-                self.currentSurfaceID, self.width, self.height, (long)ds.state, sbProc, bbProc, self.caContextID];
+                @"Kernel IOSurface active (id=0x%x, %dx%d, ds_state=%ld, SpringBoard=0x%llx, backboardd=0x%llx, caContext=0x%x)%@",
+                self.currentSurfaceID, self.width, self.height, (long)ds.state, sbProc, bbProc, self.caContextID, pipStatus];
     }
 
-    return [NSString stringWithFormat:@"App HUD active (IOSurface id=0x%x, %dx%d)",
-            self.currentSurfaceID, self.width, self.height];
+    return [NSString stringWithFormat:@"App HUD active (IOSurface id=0x%x, %dx%d)%@",
+            self.currentSurfaceID, self.width, self.height, pipStatus];
 }
 
 - (void)showInAppWindow {
@@ -271,12 +285,11 @@
         return;
     }
     if (!self.remoteCAContext) {
-        NSDictionary *opts = @{
-            @"CAContextSecure": @YES,
-            @"CAContextDisplayId": @1
-        };
         id (*msgSend)(Class, SEL, id) = (id (*)(Class, SEL, id))objc_msgSend;
-        id ctx = msgSend(caCtxCls, remoteSel, opts);
+        id ctx = msgSend(caCtxCls, remoteSel, @{@"CAContextDisplayId": @0});
+        if (!ctx) {
+            ctx = msgSend(caCtxCls, remoteSel, @{@"CAContextSecure": @NO});
+        }
         if (ctx) {
             self.remoteCAContext = ctx;
             SEL ctxIdSel = NSSelectorFromString(@"contextId");
@@ -313,6 +326,9 @@
 
 - (void)hideAll {
     self.activeMode = @"off";
+    if (self.homeScreenStopper) {
+        self.homeScreenStopper();
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
         self.overlayWindow.hidden = YES;
         self.overlayWindow = nil;

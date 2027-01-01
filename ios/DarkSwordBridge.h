@@ -40,6 +40,19 @@ typedef struct {
 /// Escape app sandbox by patching current proc's ucred/sandbox label.
 - (BOOL)unsandboxCurrentProcess;
 
+/// Platformize current process by copying launchd's AMFI slot to our ucred->cr_label (from Fl0rk/MINDO).
+- (BOOL)platformizeCurrentProcess;
+
+/// Restore corrupted KRW socket refcounts & filter pointers so closing app won't panic.
+- (void)restoreKernelSockets;
+
+/// List running kernel procs (pid, proc_addr, name) walked via kread64.
+- (NSArray<NSDictionary *> *)listKernelProcs:(NSUInteger)limit;
+
+/// Read/write arbitrary virtual memory of another process via pmap page-table walk (PA -> kread/kwrite).
+- (BOOL)readRemoteMemoryForProc:(uint64_t)proc vaddr:(uint64_t)vaddr size:(size_t)size outData:(NSData * _Nullable * _Nullable)outData;
+- (BOOL)writeRemoteMemoryForProc:(uint64_t)proc vaddr:(uint64_t)vaddr data:(NSData *)data;
+
 /// Walk kernel proc list via kread64 to locate a process by name (e.g. "SpringBoard", "backboardd").
 - (uint64_t)findKernelProcByName:(NSString *)name;
 

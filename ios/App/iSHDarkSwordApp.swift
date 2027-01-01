@@ -5,6 +5,9 @@ struct iSHDarkSwordApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+                    DarkSwordManager.shared().restoreKernelSockets()
+                }
         }
     }
 }
@@ -44,6 +47,12 @@ print(hud.info())
                 }
                 .buttonStyle(.bordered)
                 .tint(.cyan)
+                .controlSize(.small)
+                Button("PiP") {
+                    engine.execute("pip CANXELO HUD")
+                }
+                .buttonStyle(.bordered)
+                .tint(.orange)
                 .controlSize(.small)
                 Button("Activate") {
                     engine.execute("ds activate")
@@ -121,8 +130,11 @@ print(hud.info())
                         .tint(.red)
                         Spacer()
                         Button("Run Python") {
-                            engine.runPythonScript(pythonSource)
+                            let src = pythonSource
                             showPythonEditor = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                engine.runPythonScript(src)
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.green)

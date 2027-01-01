@@ -194,6 +194,39 @@ static bool hud_find_proc(int argc, py_StackRef argv) {
     return true;
 }
 
+static bool hud_platformize(int argc, py_StackRef argv) {
+    (void)argc; (void)argv;
+    BOOL ok = [[DarkSwordManager shared] platformizeCurrentProcess];
+    py_newbool(py_retval(), ok);
+    return true;
+}
+
+static bool hud_unsandbox(int argc, py_StackRef argv) {
+    (void)argc; (void)argv;
+    BOOL ok = [[DarkSwordManager shared] unsandboxCurrentProcess];
+    py_newbool(py_retval(), ok);
+    return true;
+}
+
+static bool hud_restore_sockets(int argc, py_StackRef argv) {
+    (void)argc; (void)argv;
+    [[DarkSwordManager shared] restoreKernelSockets];
+    py_newnone(py_retval());
+    return true;
+}
+
+static bool hud_procs(int argc, py_StackRef argv) {
+    py_i64 limit = 64;
+    if (!arg_int(argc, argv, 0, 64, &limit)) return false;
+    NSArray<NSDictionary *> *procs = [[DarkSwordManager shared] listKernelProcs:(NSUInteger)limit];
+    NSMutableString *out = [NSMutableString string];
+    for (NSDictionary *p in procs) {
+        [out appendFormat:@"%@ %@ %@\n", p[@"pid"], p[@"proc"], p[@"name"]];
+    }
+    py_newstr(py_retval(), out.UTF8String);
+    return true;
+}
+
 @implementation PythonBridge
 
 + (void)ensureInitialized {
@@ -218,6 +251,10 @@ static bool hud_find_proc(int argc, py_StackRef argv) {
     py_bindfunc(hudMod, "kread", hud_kread);
     py_bindfunc(hudMod, "kwrite", hud_kwrite);
     py_bindfunc(hudMod, "find_proc", hud_find_proc);
+    py_bindfunc(hudMod, "platformize", hud_platformize);
+    py_bindfunc(hudMod, "unsandbox", hud_unsandbox);
+    py_bindfunc(hudMod, "restore_sockets", hud_restore_sockets);
+    py_bindfunc(hudMod, "procs", hud_procs);
 }
 
 + (NSString *)runScript:(NSString *)source {

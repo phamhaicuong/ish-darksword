@@ -13,6 +13,19 @@ final class TerminalEngine: ObservableObject {
     private let manager = DarkSwordManager.shared()
     private let jsContext = JSContext()
 
+    init() {
+        let overlay = KernelOverlayBridge.shared()
+        overlay.homeScreenPresenter = { surface, mode in
+            return FloatingCanvas.shared.presentIOSurface(surface, mode: mode)
+        }
+        overlay.homeScreenStopper = {
+            FloatingCanvas.shared.stopAll()
+        }
+        FloatingCanvas.shared.onStatusLog = { [weak self] msg in
+            self?.outputLines.append(msg)
+        }
+    }
+
     func refreshStatus() {
         switch manager.state {
         case .idle: dsStateText = "Idle"
@@ -46,6 +59,9 @@ final class TerminalEngine: ObservableObject {
               ds status               Show ClearSword/DarkSword status JSON
               ds activate             Run ClearSword (CVE-2025-43520)
               ds unsandbox            Clear sandbox label on current proc
+              ds platformize          Copy launchd AMFI slot to current proc
+              ds restore              Restore leaked KRW sockets cleanly
+              ds ps [limit]           List kernel processes (pid, proc, name)
               ds procs                Locate SpringBoard/backboardd kernel proc & IOSurface ID
               ds kread <hex_addr>     Read 64-bit kernel address
               ds kwrite <hex> <val>   Write 64-bit kernel value
@@ -161,6 +177,28 @@ final class TerminalEngine: ObservableObject {
                 outputLines.append("[+] Unsandbox applied.")
             } else {
                 outputLines.append("[-] Unsandbox failed (activate first).")
+            }
+        case "platformize":
+            if manager.platformizeCurrentProcess() {
+                outputLines.append("[+] \(manager.lastLog)")
+            } else {
+                outputLines.append("[-] \(manager.lastLog)")
+            }
+        case "restore":
+            manager.restoreKernelSockets()
+            outputLines.append("[+] \(manager.lastLog)")
+        case "ps":
+            let limit = args.count >= 2 ? (UInt(args[1]) ?? 64) : 64
+            let procs = manager.listKernelProcs(limit)
+            if procs.isEmpty {
+                outputLines.append("[-] No procs (activate first).")
+            } else {
+                for p in procs {
+                    let pid = p["pid"] ?? 0
+                    let addr = p["proc"] ?? "0x0"
+                    let name = p["name"] ?? "?"
+                    outputLines.append(String(format: "%5d  %-18@  %@", (pid as? Int) ?? 0, addr as? NSString ?? "", name as? NSString ?? ""))
+                }
             }
         case "procs":
             outputLines.append("[*] \(KernelOverlayBridge.shared().infoString())")
